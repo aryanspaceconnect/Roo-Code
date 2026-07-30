@@ -32,7 +32,9 @@ export const playTts = async (message: string, options: PlayTtsOptions = {}) => 
 	try {
 		queue.push({ message, options })
 		await processQueue()
-	} catch (error) {}
+	} catch (error) {
+		console.error(`[tts] Failed to play TTS message: ${error instanceof Error ? error.message : String(error)}`)
+	}
 }
 
 export const stopTts = () => {
@@ -75,6 +77,7 @@ const processQueue = async (): Promise<void> => {
 
 		await processQueue()
 	} catch (error: any) {
+		console.error(`[tts] Failed to speak utterance: ${error instanceof Error ? error.message : String(error)}`)
 		sayInstance = undefined
 		await processQueue()
 	}

@@ -111,7 +111,11 @@ export class ExecaTerminalProcess extends BaseTerminalProcess {
 					timeoutId = setTimeout(() => {
 						try {
 							this.subprocess?.kill("SIGKILL")
-						} catch (e) {}
+						} catch (e) {
+							console.error(
+								`[ExecaTerminalProcess#run] failed to SIGKILL ${this.pid}: ${e instanceof Error ? e.message : String(e)}`,
+							)
+						}
 
 						resolve()
 					}, 5_000)
