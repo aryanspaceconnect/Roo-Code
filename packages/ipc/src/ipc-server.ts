@@ -1,4 +1,5 @@
 import EventEmitter from "node:events"
+import * as fs from "node:fs"
 import { Socket } from "node:net"
 import * as crypto from "node:crypto"
 
@@ -34,12 +35,29 @@ export class IpcServer extends EventEmitter<IpcServerEvents> implements RooCodeI
 		ipc.config.silent = true
 
 		ipc.serve(this.socketPath, () => {
+			this.restrictSocketAccess()
 			ipc.server.on("connect", (socket) => this.onConnect(socket))
 			ipc.server.on("socket.disconnected", (socket) => this.onDisconnect(socket))
 			ipc.server.on("message", (data) => this.onMessage(data))
 		})
 
 		ipc.server.start()
+	}
+
+	/**
+	 * Clients of this socket can drive tasks, so restrict it to the current user.
+	 * Windows named pipes are not filesystem entries and are skipped.
+	 */
+	private restrictSocketAccess() {
+		if (process.platform === "win32") {
+			return
+		}
+
+		try {
+			fs.chmodSync(this.socketPath, 0o600)
+		} catch (error) {
+			this.log(`[server#restrictSocketAccess] failed to restrict ${this.socketPath}:`, error)
+		}
 	}
 
 	private onConnect(socket: Socket) {

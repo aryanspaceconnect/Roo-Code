@@ -179,7 +179,14 @@ export default defineConfig(({ mode }) => {
 				protocol: "ws",
 			},
 			cors: {
-				origin: "*",
+				// The dev server only ever serves the webview and local tooling; allowing any
+				// origin lets arbitrary pages read the dev server while it is running.
+				origin: [
+					/^vscode-webview:\/\//,
+					/^https?:\/\/localhost(:\d+)?$/,
+					/^https?:\/\/127\.0\.0\.1(:\d+)?$/,
+					/^https?:\/\/0\.0\.0\.0(:\d+)?$/,
+				],
 				methods: "*",
 				allowedHeaders: "*",
 			},

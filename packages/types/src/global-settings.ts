@@ -258,6 +258,7 @@ export const SECRET_STATE_KEYS = [
 	"geminiApiKey",
 	"openAiNativeApiKey",
 	"deepSeekApiKey",
+	"poeApiKey",
 	"moonshotApiKey",
 	"mistralApiKey",
 	"minimaxApiKey",
