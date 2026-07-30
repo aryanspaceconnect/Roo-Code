@@ -16,6 +16,40 @@ import { t } from "../../i18n"
 import { CheckpointDiff, CheckpointResult, CheckpointEventMap } from "./types"
 import { getExcludePatterns } from "./excludes"
 
+// Variables that would point git at a different repository than the shadow repo.
+const UNSAFE_GIT_LOCATION_ENV_VARS = [
+	"GIT_DIR",
+	"GIT_WORK_TREE",
+	"GIT_INDEX_FILE",
+	"GIT_OBJECT_DIRECTORY",
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES",
+	"GIT_CEILING_DIRECTORIES",
+	"GIT_TEMPLATE_DIR",
+]
+
+// Variables that let the environment inject a command or config into every git invocation.
+const UNSAFE_GIT_COMMAND_ENV_VARS = [
+	"EDITOR",
+	"GIT_ASKPASS",
+	"GIT_CONFIG",
+	"GIT_CONFIG_GLOBAL",
+	"GIT_CONFIG_SYSTEM",
+	"GIT_CONFIG_COUNT",
+	"GIT_EDITOR",
+	"GIT_EXEC_PATH",
+	"GIT_EXTERNAL_DIFF",
+	"GIT_PAGER",
+	"GIT_PROXY_COMMAND",
+	"GIT_SEQUENCE_EDITOR",
+	"GIT_SSH",
+	"GIT_SSH_COMMAND",
+	"PAGER",
+	"PREFIX",
+	"SSH_ASKPASS",
+]
+
+const UNSAFE_GIT_ENV_VARS = new Set([...UNSAFE_GIT_LOCATION_ENV_VARS, ...UNSAFE_GIT_COMMAND_ENV_VARS])
+
 /**
  * Creates a SimpleGit instance with sanitized environment variables to prevent
  * interference from inherited git environment variables like GIT_DIR and GIT_WORK_TREE.
@@ -32,16 +66,7 @@ function createSanitizedGit(baseDir: string): SimpleGit {
 
 	// Copy all environment variables except git-specific ones
 	for (const [key, value] of Object.entries(process.env)) {
-		// Skip git environment variables that would override repository location
-		if (
-			key === "GIT_DIR" ||
-			key === "GIT_WORK_TREE" ||
-			key === "GIT_INDEX_FILE" ||
-			key === "GIT_OBJECT_DIRECTORY" ||
-			key === "GIT_ALTERNATE_OBJECT_DIRECTORIES" ||
-			key === "GIT_CEILING_DIRECTORIES" ||
-			key === "GIT_TEMPLATE_DIR"
-		) {
+		if (UNSAFE_GIT_ENV_VARS.has(key)) {
 			removedVars.push(`${key}=${value}`)
 			continue
 		}
@@ -62,6 +87,10 @@ function createSanitizedGit(baseDir: string): SimpleGit {
 	const options: Partial<SimpleGitOptions> = {
 		baseDir,
 		config: [],
+		// `initShadowGit` initializes with a hardcoded empty `--template` so that user and system
+		// git templates (and the hooks they carry) never reach the shadow repo. simple-git blocks
+		// every use of `--template` unless that category is opted into.
+		unsafe: { allowUnsafeTemplateDir: true },
 	}
 
 	// Create git instance and set the sanitized environment
