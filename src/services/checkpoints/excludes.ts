@@ -193,7 +193,11 @@ const getLfsPatterns = async (workspacePath: string) => {
 				.filter((line) => line.includes("filter=lfs"))
 				.map((line) => line.split(" ")[0].trim())
 		}
-	} catch (error) {}
+	} catch (error) {
+		console.warn(
+			`[checkpoints] Failed to read LFS patterns from .gitattributes: ${error instanceof Error ? error.message : String(error)}`,
+		)
+	}
 
 	return []
 }
