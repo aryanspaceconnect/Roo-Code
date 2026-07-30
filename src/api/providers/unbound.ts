@@ -4,7 +4,6 @@ import OpenAI from "openai"
 import { type ModelInfo, type ModelRecord, unboundDefaultModelId, unboundDefaultModelInfo } from "@roo-code/types"
 
 import type { ApiHandlerOptions } from "../../shared/api"
-import { calculateApiCostOpenAI } from "../../shared/cost"
 
 import { convertToOpenAiMessages } from "../transform/openai-format"
 import { ApiStream, ApiStreamUsageChunk } from "../transform/stream"
@@ -16,6 +15,7 @@ import { getModels } from "./fetchers/modelCache"
 import { BaseProvider } from "./base-provider"
 import type { SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../index"
 import { handleOpenAIError } from "./utils/openai-error-handler"
+import { buildUsageChunk, streamChatCompletion, toChatCompletionsReasoningEffort } from "./utils/router-chat-stream"
 import { applyRouterToolPreferences } from "./utils/router-tool-preferences"
 
 // Unbound usage includes extra fields for Anthropic cache tokens.
@@ -91,22 +91,14 @@ export class UnboundHandler extends BaseProvider implements SingleCompletionHand
 
 	protected processUsageMetrics(usage: any, modelInfo?: ModelInfo): ApiStreamUsageChunk {
 		const unboundUsage = usage as UnboundUsage
-		const inputTokens = unboundUsage?.prompt_tokens || 0
-		const outputTokens = unboundUsage?.completion_tokens || 0
-		const cacheWriteTokens = unboundUsage?.cache_creation_input_tokens || 0
-		const cacheReadTokens = unboundUsage?.cache_read_input_tokens || 0
-		const { totalCost } = modelInfo
-			? calculateApiCostOpenAI(modelInfo, inputTokens, outputTokens, cacheWriteTokens, cacheReadTokens)
-			: { totalCost: 0 }
 
-		return {
-			type: "usage",
-			inputTokens: inputTokens,
-			outputTokens: outputTokens,
-			cacheWriteTokens: cacheWriteTokens,
-			cacheReadTokens: cacheReadTokens,
-			totalCost: totalCost,
-		}
+		return buildUsageChunk({
+			modelInfo,
+			inputTokens: unboundUsage?.prompt_tokens || 0,
+			outputTokens: unboundUsage?.completion_tokens || 0,
+			cacheWriteTokens: unboundUsage?.cache_creation_input_tokens || 0,
+			cacheReadTokens: unboundUsage?.cache_read_input_tokens || 0,
+		})
 	}
 
 	override async *createMessage(
@@ -128,10 +120,7 @@ export class UnboundHandler extends BaseProvider implements SingleCompletionHand
 			...convertToOpenAiMessages(messages),
 		]
 
-		// Map extended efforts to OpenAI Chat Completions-accepted values (omit unsupported)
-		const allowedEffort = (["low", "medium", "high"] as const).includes(reasoning_effort as any)
-			? (reasoning_effort as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming["reasoning_effort"])
-			: undefined
+		const allowedEffort = toChatCompletionsReasoningEffort(reasoning_effort)
 
 		const completionParams: UnboundChatCompletionParamsStreaming = {
 			messages: openAiMessages,
@@ -153,40 +142,7 @@ export class UnboundHandler extends BaseProvider implements SingleCompletionHand
 		} catch (error) {
 			throw handleOpenAIError(error, this.providerName)
 		}
-		let lastUsage: any = undefined
-
-		for await (const chunk of stream) {
-			const delta = chunk.choices[0]?.delta
-
-			if (delta?.content) {
-				yield { type: "text", text: delta.content }
-			}
-
-			if (delta && "reasoning_content" in delta && delta.reasoning_content) {
-				yield { type: "reasoning", text: (delta.reasoning_content as string | undefined) || "" }
-			}
-
-			// Handle native tool calls
-			if (delta && "tool_calls" in delta && Array.isArray(delta.tool_calls)) {
-				for (const toolCall of delta.tool_calls) {
-					yield {
-						type: "tool_call_partial",
-						index: toolCall.index,
-						id: toolCall.id,
-						name: toolCall.function?.name,
-						arguments: toolCall.function?.arguments,
-					}
-				}
-			}
-
-			if (chunk.usage) {
-				lastUsage = chunk.usage
-			}
-		}
-
-		if (lastUsage) {
-			yield this.processUsageMetrics(lastUsage, info)
-		}
+		yield* streamChatCompletion(stream, (usage) => this.processUsageMetrics(usage, info))
 	}
 
 	async completePrompt(prompt: string): Promise<string> {
